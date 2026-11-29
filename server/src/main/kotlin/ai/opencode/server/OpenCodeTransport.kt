@@ -2,6 +2,7 @@ package ai.opencode.server
 
 import ai.opencode.core.dependencies.DependencyKey
 import ai.opencode.server.DiagnosticsInstrumentation.recordingDiagnostics
+import ai.opencode.server.dane.DaneTls
 import okhttp3.Dispatcher
 import okhttp3.OkHttpClient
 import java.util.concurrent.TimeUnit
@@ -64,14 +65,14 @@ class OpenCodeTransport private constructor(
          * Fresh pools (their own dispatcher and connection pool), each request first passing
          * [guard].
          */
-        internal fun pools(guard: okhttp3.Interceptor?): Pools {
+        internal fun pools(guard: okhttp3.Interceptor?, dane: Boolean = true): Pools {
             // OkHttp caps calls per host at 5 by default; the event stream and a `/wait` long poll
             // hold two, and family fan-out needs more.
             val dispatcher = Dispatcher().apply { maxRequestsPerHost = maxRequests }
             val base = OkHttpClient.Builder().dispatcher(dispatcher).apply {
                 // Before connecting, and again for every redirect hop.
                 if (guard != null) addInterceptor(guard).addNetworkInterceptor(guard)
-            }.build()
+            }.let { if (dane) DaneTls.install(it) else it }.build()
             // Requests feed the diagnostics timeline (inert while recording is off); the event
             // stream records its own connect/disconnect marks instead.
             val recorded = base.newBuilder().recordingDiagnostics().build()
@@ -102,7 +103,7 @@ class OpenCodeTransport private constructor(
          */
         override val testValue: OpenCodeTransport by lazy {
             fun OkHttpClient.blocked() = newBuilder().addInterceptor(TestNetworkBlock.interceptor).build()
-            val live = pools(guard = null)
+            val live = pools(guard = null, dane = false)
             OpenCodeTransport(
                 request = live.request.blocked(),
                 measuredRequest = live.measuredRequest.blocked(),

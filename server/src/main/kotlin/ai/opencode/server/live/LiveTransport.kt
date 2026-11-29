@@ -9,6 +9,7 @@ import ai.opencode.server.ConnectionFailureDetail
 import ai.opencode.server.OpenCodeClientError
 import ai.opencode.server.OpenCodeServer
 import ai.opencode.server.OpenCodeTransport
+import ai.opencode.server.dane.DaneTls
 import ai.opencode.server.R
 import ai.opencode.server.ServerLinkClient
 import ai.opencode.server.ServerLinkEpoch
@@ -294,6 +295,7 @@ private suspend fun performOnce(
     val started = clock.now()
     val transport = dependency(OpenCodeTransport)
     val link = dependency(ServerLinkClient)
+    if (url.isHttps) DaneTls.prefetch(url)
     val builder = Request.Builder().url(url)
         .method(method, requestBody(method, body))
         .header("Accept", "application/json")

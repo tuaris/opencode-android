@@ -23,6 +23,7 @@ import ai.opencode.server.OpenCodeTransport
 import ai.opencode.server.R
 import ai.opencode.server.SelfViewReceipts
 import ai.opencode.server.ServerLinkClient
+import ai.opencode.server.dane.DaneTls
 import ai.opencode.core.log.AppLog
 import ai.opencode.server.retry.TransportFailure
 import kotlinx.coroutines.CoroutineScope
@@ -120,6 +121,7 @@ private fun eventSource(server: OpenCodeServer, waiting: AtomicInteger): Flow<Op
             server.authorize(builder)
             builder.header("X-OpenCode-Op", operationID).header("X-OpenCode-Req", UUID.randomUUID().toString().uppercase())
             applyCapabilities(builder)
+            if (url.isHttps) DaneTls.prefetch(url)
             val call = dependency(OpenCodeTransport).eventStream.newCall(builder.build())
             activeCall.set(call)
             // A deadline that passed before the call existed had nothing to cancel.

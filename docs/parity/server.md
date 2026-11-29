@@ -79,6 +79,13 @@ Wire models the client decodes or encodes, needed below the feature modules: `Op
 
 `server/.../DiagnosticsInstrumentation.kt` adds an OkHttp interceptor + `EventListener` to the request pools in `OpenCodeTransport.liveValue` (iOS `OpenCodeClient+Transport` calling `DiagnosticsRecorder.requestStarted/requestEnded/networkMetrics`); `LiveEvents.subscribeEvents` records `sse_connect_start/connected/resumed/disconnected` (iOS `DiagnosticsRecorder.stream`). Only method, redacted path, status, sizes and timings are kept. See devtools.md.
 
+## DANE TLSA
+
+`dane/` is Android-native and has no iOS counterpart. The live OkHttp pools install a DANE-first
+trust manager and TLSA-aware DNS; `LiveTransport`, `LiveEvents`, `LiveFiles`,
+`MediaReferenceFetch` and `ClientToolsClient` prefetch TLSA records for HTTPS server URLs before
+connecting. Design and behavior are in [dane.md](../dane.md).
+
 ## Tests
 
 Ported from iOS `OpenCodeTests/` into `server/src/test` (JVM, same suite and method names). Shared

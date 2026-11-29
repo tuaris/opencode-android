@@ -7,6 +7,7 @@ import ai.opencode.server.OpenCodeServer
 import ai.opencode.server.R
 import ai.opencode.server.OpenCodeTransport
 import ai.opencode.server.ServerLinkClient
+import ai.opencode.server.dane.DaneTls
 import ai.opencode.server.retry.NetworkRetry
 import ai.opencode.server.retry.RequestIdempotency
 import ai.opencode.server.retry.ServerContact
@@ -50,6 +51,7 @@ object MediaReferenceFetch {
             val correlation = NetworkRetry.correlation.current() ?: NetworkRetry.Correlation()
             correlation.identify(builder, UUID.randomUUID().toString().uppercase())
             val response = try {
+                if (url.isHttps) DaneTls.prefetch(url)
                 transport.media.newCall(builder.build()).awaitResponse()
             } catch (error: IOException) {
                 throw transportError(error, TransportFailure.of(error, url, ServerContact.shared))

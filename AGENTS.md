@@ -102,8 +102,9 @@ already wired by its parent; keep those names.
   (`.value`, `.flow`, `.set`, `.update`). Same names and defaults as iOS `SharedKeys.swift`.
   Mutate only from reducers, only when the value changes. Secrets use `SharedKey.keychain`.
 - **Server**: every request goes through `OpenCodeClient` + `NetworkRetry` (one retry layer).
-  REST snapshots are authoritative; SSE invalidates and projects. See `server/` KDoc and
-  `docs/parity/server.md`.
+  REST snapshots are authoritative; SSE invalidates and projects. HTTPS requests use DANE-first
+  TLSA validation (`ai.opencode.server.dane`, see `docs/dane.md`); plain HTTP stays limited to
+  private networks. See `server/` KDoc and `docs/parity/server.md`.
 - **No side effects in composables**: clipboard, URL opening, file I/O and network go through
   actions and dependencies. Composables get immutable values and an action lambda (or a scoped
   store); list rows never hold stores.

@@ -6,6 +6,7 @@ import ai.opencode.core.log.AppLog
 import ai.opencode.server.OpenCodeServer
 import ai.opencode.server.OpenCodeTransport
 import ai.opencode.server.ServerLinkClient
+import ai.opencode.server.dane.DaneTls
 import ai.opencode.server.live.logDescription
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -305,6 +306,7 @@ class ClientToolsClient(
                     val link = dependency(ServerLinkClient)
                     flow {
                         val routed = ClientToolsTarget(link.route(target.server), target.directory, target.tools)
+                        DaneTls.prefetch(routed.server)
                         emitAll(ClientMcpSocket.connect(routed, client, sockets, scope))
                     }
                 },
