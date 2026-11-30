@@ -1,21 +1,27 @@
 # DANE TLSA support
 
-OpenCode Android uses DANE-first TLS validation for HTTPS OpenCode servers. Plain HTTP remains
-allowed only for private networks, as before.
+OpenCode Android uses DANE-first TLS validation for HTTPS and secure WebSocket traffic. Plain HTTP
+remains allowed only for private networks, as before.
 
 ## Behavior
 
-- For every HTTPS request, the app resolves the server's TLSA RRset for
-  `_<port>._tcp.<host>` and keeps it for a short time.
-- Android has no TLSA lookup API, so the live resolver sends a minimal DNS query over the active
-  network's DNS servers, with TCP fallback when the UDP answer is truncated.
-- If usable TLSA records exist, the certificate chain must match one. DANE-EE matches the leaf
-  certificate or its SPKI. DANE-TA uses the matched certificate as a trust anchor and validates
-  the path with PKIX.
-- If no usable TLSA records exist, verification falls back to the platform trust manager. Hostname
-  verification stays with OkHttp.
+- `DaneTls.install` adds one OkHttp interceptor, the DANE trust manager, and the DANE hostname
+  verifier. The interceptor runs in the connection path for every HTTPS or `wss` request, so no
+  request path can skip TLSA lookup by missing a prefetch call.
+- TLSA records are cached per host and port. The cache distinguishes "not looked up" from "looked
+  up, empty", honors a clamped RRset TTL, caches negative answers, and single-flights concurrent
+  lookups for the same host and port.
+- The live resolver uses Android's system resolver through `DnsResolver.rawQuery`, so private DNS
+  and the platform resolver cache are preserved. IP-literal hosts skip TLSA lookup.
+- Usable TLSA records are authoritative: a DANE match accepts the chain, and no match rejects it.
+  With no usable TLSA records, verification falls back to the platform trust manager.
+- DANE-EE matches the leaf certificate or its SPKI. DANE-TA uses the matched certificate as a
+  trust anchor and validates the path below the anchor with PKIX. DANE-EE skips hostname and
+  expiry checks; DANE-TA and PKIX fallback keep the platform hostname check.
 - Records with unknown usages, selectors, matching types, wrong digest lengths or empty data are
   skipped. Per usage and selector, SHA-512 outranks SHA-256 and Full records always stay.
+- A CNAME at the TLSA owner name is followed. SERVFAIL, REFUSED, malformed answers and timeouts
+  do not overwrite good cached records.
 
 ## Where it lives
 
@@ -24,12 +30,13 @@ allowed only for private networks, as before.
 | TLSA model, parsing, usability and digest agility | `server/src/main/kotlin/ai/opencode/server/dane/DaneTlsaRecord.kt`, `DaneTlsaSet.kt`, `DaneTlsaParser.kt` |
 | DNS query and response codec | `server/src/main/kotlin/ai/opencode/server/dane/DaneDnsMessage.kt` |
 | Live TLSA resolver | `server/src/main/kotlin/ai/opencode/server/dane/AndroidDaneTlsaResolver.kt` |
-| Trust manager and verifier | `server/src/main/kotlin/ai/opencode/server/dane/DaneTrustManager.kt`, `DaneVerifier.kt` |
-| OkHttp wiring and TLSA prefetch | `server/src/main/kotlin/ai/opencode/server/dane/DaneTls.kt` |
+| Trust manager, verifier and hostname verifier | `server/src/main/kotlin/ai/opencode/server/dane/DaneTrustManager.kt`, `DaneVerifier.kt`, `DaneHostnameVerifier.kt` |
+| OkHttp wiring and TLSA cache | `server/src/main/kotlin/ai/opencode/server/dane/DaneTls.kt`, `DaneTlsaStore.kt` |
 
 ## Tests
 
 `server/src/test/kotlin/ai/opencode/server/dane` covers TLSA parsing, digest agility, DNS message
-parsing and DANE-EE/DANE-TA matching against a test certificate.
+parsing, cache behavior, DANE-EE/DANE-TA matching, and the DANE trust decision against a test
+certificate.
 
-Android builds and instrumented TLS tests still need the Linux SDK host from plan decision D-A1.
+Android builds and instrumented TLS tests still need a Linux host with the Android SDK.

@@ -1,60 +1,87 @@
 package ai.opencode.server.dane
 
-import java.net.InetAddress
 import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
-/** Short-lived TLSA records for one host and port. */
+/** Cache state for one host and port. */
+sealed interface DaneTlsaState {
+    data object Missing : DaneTlsaState
+    data class Absent(val expiresAt: Long) : DaneTlsaState
+    data class Present(val records: List<DaneTlsaRecord>, val expiresAt: Long) : DaneTlsaState
+}
+
+/** Short-lived TLSA cache for one host and port. */
 interface DaneTlsaStore {
+    fun state(host: String, port: Int): DaneTlsaState
     fun records(host: String, port: Int): List<DaneTlsaRecord>
-    fun put(host: String, port: Int, records: List<DaneTlsaRecord>)
+    fun put(host: String, port: Int, records: List<DaneTlsaRecord>, ttlSeconds: Long)
+    fun putAbsent(host: String, port: Int, ttlSeconds: Long)
     fun clear()
 }
 
-class InMemoryDaneTlsaStore(private val ttlMillis: Long = 60_000) : DaneTlsaStore {
-    private class Entry(val records: List<DaneTlsaRecord>, val expiresAt: Long)
+class InMemoryDaneTlsaStore(
+    private val now: () -> Long = System::currentTimeMillis,
+) : DaneTlsaStore {
+    private val entries = ConcurrentHashMap<String, DaneTlsaState>()
+    private val locks = ConcurrentHashMap<String, Mutex>()
 
-    private val entries = ConcurrentHashMap<String, Entry>()
-
-    override fun records(host: String, port: Int): List<DaneTlsaRecord> {
-        val entry = entries[key(host, port)] ?: return emptyList()
-        if (entry.expiresAt <= System.currentTimeMillis()) {
-            entries.remove(key(host, port))
-            return emptyList()
+    override fun state(host: String, port: Int): DaneTlsaState {
+        val key = key(host, port)
+        return when (val state = entries[key]) {
+            is DaneTlsaState.Present ->
+                if (state.expiresAt > now()) state else DaneTlsaState.Missing.also { entries.remove(key) }
+            is DaneTlsaState.Absent ->
+                if (state.expiresAt > now()) state else DaneTlsaState.Missing.also { entries.remove(key) }
+            null -> DaneTlsaState.Missing
         }
-        return entry.records
     }
 
-    override fun put(host: String, port: Int, records: List<DaneTlsaRecord>) {
-        entries[key(host, port)] = Entry(records, System.currentTimeMillis() + ttlMillis)
+    override fun records(host: String, port: Int): List<DaneTlsaRecord> =
+        (state(host, port) as? DaneTlsaState.Present)?.records ?: emptyList()
+
+    override fun put(host: String, port: Int, records: List<DaneTlsaRecord>, ttlSeconds: Long) {
+        entries[key(host, port)] = DaneTlsaState.Present(records, now() + ttlSeconds * 1000)
+    }
+
+    override fun putAbsent(host: String, port: Int, ttlSeconds: Long) {
+        entries[key(host, port)] = DaneTlsaState.Absent(now() + ttlSeconds * 1000)
     }
 
     override fun clear() {
         entries.clear()
+        locks.clear()
     }
 
-    private fun key(host: String, port: Int): String = "${host.lowercase()}:$port"
-}
-
-/** Maps the addresses a DNS lookup returned to the host name that produced them. */
-interface DaneHostMap {
-    fun record(host: String, addresses: List<InetAddress>)
-    fun hostFor(address: InetAddress): String?
-    fun clear()
-}
-
-class InMemoryDaneHostMap : DaneHostMap {
-    private val hosts = ConcurrentHashMap<String, String>()
-
-    override fun record(host: String, addresses: List<InetAddress>) {
-        val normalized = host.lowercase()
-        for (address in addresses) {
-            address.hostAddress?.let { hosts[it] = normalized }
+    suspend fun recordsOrLookup(
+        host: String,
+        port: Int,
+        lookup: suspend () -> DaneLookupResult,
+    ): List<DaneTlsaRecord> {
+        when (val state = state(host, port)) {
+            is DaneTlsaState.Present -> return state.records
+            is DaneTlsaState.Absent -> return emptyList()
+            DaneTlsaState.Missing -> Unit
+        }
+        val mutex = locks.computeIfAbsent(key(host, port)) { Mutex() }
+        return mutex.withLock {
+            when (val state = state(host, port)) {
+                is DaneTlsaState.Present -> state.records
+                is DaneTlsaState.Absent -> emptyList()
+                DaneTlsaState.Missing -> when (val result = lookup()) {
+                    is DaneLookupResult.Records -> {
+                        put(host, port, result.records, result.ttlSeconds)
+                        result.records
+                    }
+                    is DaneLookupResult.NoRecords -> {
+                        putAbsent(host, port, result.ttlSeconds)
+                        emptyList()
+                    }
+                    DaneLookupResult.Error -> emptyList()
+                }
+            }
         }
     }
 
-    override fun hostFor(address: InetAddress): String? = address.hostAddress?.let { hosts[it] }
-
-    override fun clear() {
-        hosts.clear()
-    }
+    private fun key(host: String, port: Int): String = "${host.lowercase()}:$port"
 }

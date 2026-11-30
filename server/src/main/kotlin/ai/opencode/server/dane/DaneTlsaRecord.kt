@@ -40,8 +40,7 @@ enum class DaneMatchingType(val code: Int) {
 }
 
 /**
- * One TLSA association. `data` is the certificate association bytes and borrows the caller's
- * buffer.
+ * One TLSA association. `data` is the certificate association bytes copied by the parser.
  */
 data class DaneTlsaRecord(
     val usage: DaneUsage,

@@ -71,12 +71,19 @@ object DaneVerifier {
                 isRevocationEnabled = false
                 date = Date()
             }
-            val path = CertificateFactory.getInstance("X.509").generateCertPath(chain.toList())
+            val path = CertificateFactory.getInstance("X.509")
+                .generateCertPath(trimToAnchor(chain, anchor))
             java.security.cert.CertPathValidator.getInstance("PKIX").validate(path, parameters)
             true
         } catch (error: Exception) {
             false
         }
+    }
+
+    private fun trimToAnchor(chain: Array<X509Certificate>, anchor: X509Certificate): List<X509Certificate> {
+        val anchorIndex = chain.indexOfFirst { it == anchor }
+        if (anchorIndex < 0) return chain.toList()
+        return chain.toList().subList(0, anchorIndex)
     }
 
     private fun parseCertificate(data: ByteArray): X509Certificate? = try {

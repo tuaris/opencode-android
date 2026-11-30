@@ -5,6 +5,7 @@ import kotlin.random.Random
 /** Minimal DNS wire codec for TLSA lookups: one question and answer-section TLSA records. */
 object DaneDnsMessage {
     const val TYPE_TLSA = 52
+    private const val TYPE_CNAME = 5
     private const val CLASS_IN = 1
 
     class TruncatedException(message: String) : Exception(message)
@@ -76,6 +77,7 @@ object DaneDnsMessage {
         val answers = readU16(message, 6)
         val expected = normalizeName(name)
         val records = ArrayList<ResourceRecord>()
+        val cnameTargets = HashSet<String>()
         repeat(answers) {
             val read = readName(message, offset) ?: return null
             offset = read.next
@@ -86,9 +88,15 @@ object DaneDnsMessage {
             val length = readU16(message, offset + 8)
             offset += 10
             if (offset + length > message.size) return null
+            val rdataOffset = offset
             val rdata = message.copyOfRange(offset, offset + length)
             offset += length
-            if (read.name.equals(expected, ignoreCase = true)) {
+            if (type == TYPE_CNAME) {
+                readName(message, rdataOffset)?.let { cnameTargets.add(it.name.lowercase()) }
+            }
+            val isOwner = read.name.equals(expected, ignoreCase = true) ||
+                cnameTargets.any { read.name.equals(it, ignoreCase = true) }
+            if (type == TYPE_TLSA && isOwner) {
                 records.add(ResourceRecord(read.name, type, klass, ttl, rdata))
             }
         }

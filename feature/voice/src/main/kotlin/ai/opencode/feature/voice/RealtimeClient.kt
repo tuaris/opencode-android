@@ -1,6 +1,7 @@
 package ai.opencode.feature.voice
 
 import ai.opencode.core.dependencies.*
+import ai.opencode.server.dane.DaneTls
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.*
@@ -102,7 +103,7 @@ class VoiceWebSocket internal constructor(url: String, apiKey: String? = null) {
     private val sendLock = Mutex()
     private val clock = dependency(Clock)
     private val opened = CompletableDeferred<Unit>()
-    private val client = OkHttpClient.Builder().retryOnConnectionFailure(false).readTimeout(0, TimeUnit.MILLISECONDS).build()
+    private val client = OkHttpClient.Builder().retryOnConnectionFailure(false).readTimeout(0, TimeUnit.MILLISECONDS).let { DaneTls.install(it) }.build()
     @Volatile private var finished = false
     @Volatile private var open = false
     private var localClosing = false

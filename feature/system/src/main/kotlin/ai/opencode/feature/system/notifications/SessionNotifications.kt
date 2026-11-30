@@ -12,6 +12,7 @@ import ai.opencode.core.sharing.shared
 import ai.opencode.server.OpenCodeClient
 import ai.opencode.server.OpenCodeServer
 import ai.opencode.server.ServerSharedKeys
+import ai.opencode.server.dane.DaneTls
 import android.Manifest
 import android.content.Context
 import android.content.Intent
@@ -460,6 +461,7 @@ class SessionNotifications internal constructor(private val tokens: PushTokenPro
                 .followRedirects(false)
                 .followSslRedirects(false)
                 .cache(null)
+                .let { DaneTls.install(it) }
                 .build()
             val request = Request.Builder()
                 .url(relay.newBuilder().addPathSegments("v2/register").build())

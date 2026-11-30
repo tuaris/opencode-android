@@ -81,10 +81,11 @@ Wire models the client decodes or encodes, needed below the feature modules: `Op
 
 ## DANE TLSA
 
-`dane/` is Android-native and has no iOS counterpart. The live OkHttp pools install a DANE-first
-trust manager and TLSA-aware DNS; `LiveTransport`, `LiveEvents`, `LiveFiles`,
-`MediaReferenceFetch` and `ClientToolsClient` prefetch TLSA records for HTTPS server URLs before
-connecting. Design and behavior are in [dane.md](../dane.md).
+`dane/` is Android-native and has no iOS counterpart. `DaneTls.install` installs an OkHttp
+interceptor, DANE trust manager and DANE hostname verifier into the live pools and the
+server-bound clients that build their own `OkHttpClient` (`ShareSender`, `RealtimeClient`,
+`SessionNotifications`). The interceptor resolves TLSA in the connection path, so request-specific
+prefetch calls are optional. Design and behavior are in [dane.md](../dane.md).
 
 ## Tests
 
