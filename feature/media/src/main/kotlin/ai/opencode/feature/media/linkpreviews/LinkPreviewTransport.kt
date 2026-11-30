@@ -1,5 +1,6 @@
 package ai.opencode.feature.media
 
+import ai.opencode.server.dane.DaneTls
 import ai.opencode.server.retry.NetworkPathMonitor
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.serialization.KSerializer
@@ -68,6 +69,7 @@ object LinkPreviewTransport {
             .callTimeout(10, TimeUnit.SECONDS)
             .dispatcher(Dispatcher().apply { maxRequestsPerHost = 2 })
             .addInterceptor(ConstrainedRefusal)
+            .let { DaneTls.install(it) }
             .build()
     }
 

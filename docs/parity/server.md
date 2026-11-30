@@ -81,10 +81,11 @@ Wire models the client decodes or encodes, needed below the feature modules: `Op
 
 ## DANE TLSA
 
-`dane/` is Android-native and has no iOS counterpart. `DaneTls.install` installs an OkHttp
-interceptor, DANE trust manager and DANE hostname verifier into the live pools and the
-server-bound clients that build their own `OkHttpClient` (`ShareSender`, `RealtimeClient`,
-`SessionNotifications`). The interceptor resolves TLSA in the connection path, so request-specific
+`dane/` is Android-native and has no iOS counterpart. `DaneTls.install` installs a DANE trust
+manager and hostname verifier into the live pools and every app-built HTTPS client
+(`ShareSender`, `RealtimeClient`, `SessionNotifications`, `DeveloperModeUploads`,
+`LinkPreviewTransport`, `SharedLocationSnapshots`, `DevToolsClient`). The trust manager resolves
+TLSA on each handshake through the injected `DaneTlsaStore` and `DaneTlsaClient`, so request-specific
 prefetch calls are optional. Design and behavior are in [dane.md](../dane.md).
 
 ## Tests

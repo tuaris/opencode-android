@@ -4,23 +4,36 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.DnsResolver
 import android.os.CancellationSignal
+import java.net.IDN
+import java.util.concurrent.Executors
 import kotlin.coroutines.resume
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.Dispatchers
 
 /**
  * Live TLSA resolver through Android's system resolver. Android exposes raw DNS queries with
  * `DnsResolver.rawQuery`, so private DNS and the platform resolver cache are preserved.
  */
 internal class AndroidDaneTlsaResolver(private val context: Context) : DaneTlsaClient {
+    private val callbackExecutor = Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "opencode-dane-dns").apply { isDaemon = true }
+    }
+
     override suspend fun resolve(host: String, port: Int): DaneLookupResult = withContext(Dispatchers.IO) {
         if (isIPLiteral(host)) return@withContext DaneLookupResult.NoRecords(DaneLookupResult.DEFAULT_ABSENT_TTL_SECONDS)
-        val network = connectivityManager().activeNetwork
-            ?: return@withContext DaneLookupResult.NoRecords(DaneLookupResult.DEFAULT_ABSENT_TTL_SECONDS)
-        val name = DaneDnsMessage.queryName(host, port)
+        val network = connectivityManager().activeNetwork ?: return@withContext DaneLookupResult.Error
+        val name = try {
+            DaneDnsMessage.queryName(IDN.toASCII(host), port)
+        } catch (_: Exception) {
+            return@withContext DaneLookupResult.Error
+        }
         val id = (0..0xFFFF).random()
-        val query = DaneDnsMessage.buildQuery(name, DaneDnsMessage.TYPE_TLSA, id)
+        val query = try {
+            DaneDnsMessage.buildQuery(name, DaneDnsMessage.TYPE_TLSA, id)
+        } catch (_: Exception) {
+            return@withContext DaneLookupResult.Error
+        }
         suspendCancellableCoroutine<DaneLookupResult> { continuation ->
             val cancellation = CancellationSignal()
             continuation.invokeOnCancellation { cancellation.cancel() }
@@ -29,13 +42,17 @@ internal class AndroidDaneTlsaResolver(private val context: Context) : DaneTlsaC
                     network,
                     query,
                     DnsResolver.FLAG_EMPTY,
-                    context.mainExecutor,
+                    callbackExecutor,
                     cancellation,
                     object : DnsResolver.Callback<ByteArray> {
                         override fun onAnswer(answer: ByteArray, rcode: Int) {
-                            if (continuation.isActive) {
-                                continuation.resume(result(answer, rcode, id, name))
+                            if (!continuation.isActive) return
+                            val result = try {
+                                result(answer, rcode, id, name)
+                            } catch (_: Exception) {
+                                DaneLookupResult.Error
                             }
+                            continuation.resume(result)
                         }
 
                         override fun onError(error: DnsResolver.DnsException) {
@@ -53,19 +70,16 @@ internal class AndroidDaneTlsaResolver(private val context: Context) : DaneTlsaC
         context.getSystemService(ConnectivityManager::class.java)
 
     private fun result(answer: ByteArray, rcode: Int, id: Int, name: String): DaneLookupResult {
-        if (rcode != RCODE_NOERROR && rcode != RCODE_NXDOMAIN) return DaneLookupResult.Error
         if (rcode == RCODE_NXDOMAIN) {
             return DaneLookupResult.NoRecords(DaneLookupResult.DEFAULT_ABSENT_TTL_SECONDS)
         }
+        if (rcode != RCODE_NOERROR) return DaneLookupResult.Error
         val records = DaneDnsMessage.parseAnswers(answer, id, name) ?: return DaneLookupResult.Error
-        val tlsa = records.filter { it.type == DaneDnsMessage.TYPE_TLSA }
-            .mapNotNull { DaneTlsaParser.parseRdata(it.rdata) }
+        val tlsa = records.mapNotNull { DaneTlsaParser.parseRdata(it.rdata) }
         if (tlsa.isEmpty()) {
             return DaneLookupResult.NoRecords(DaneLookupResult.DEFAULT_ABSENT_TTL_SECONDS)
         }
-        val ttl = records.filter { it.type == DaneDnsMessage.TYPE_TLSA }
-            .minOfOrNull { it.ttl }
-            ?: DaneLookupResult.DEFAULT_TTL_SECONDS
+        val ttl = records.minOfOrNull { it.ttl } ?: DaneLookupResult.DEFAULT_TTL_SECONDS
         return DaneLookupResult.Records(tlsa, clampTtl(ttl))
     }
 
@@ -80,7 +94,7 @@ internal class AndroidDaneTlsaResolver(private val context: Context) : DaneTlsaC
     private companion object {
         const val RCODE_NOERROR = 0
         const val RCODE_NXDOMAIN = 3
-        const val MIN_TTL_SECONDS = 1L
-        const val MAX_TTL_SECONDS = 3600L
+        const val MIN_TTL_SECONDS = 60L
+        const val MAX_TTL_SECONDS = 86_400L
     }
 }

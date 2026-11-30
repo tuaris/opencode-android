@@ -10,12 +10,16 @@ import javax.net.ssl.HostnameVerifier
  * Skips hostname verification only for a matched DANE-EE record. DANE-TA and PKIX fallback keep
  * the platform hostname check.
  */
-class DaneHostnameVerifier(private val store: DaneTlsaStore) : HostnameVerifier {
+class DaneHostnameVerifier(
+    private val store: DaneTlsaStore,
+    private val recordsFor: (host: String, port: Int) -> List<DaneTlsaRecord> =
+        { host, port -> store.records(host, port) },
+) : HostnameVerifier {
     private val delegate: javax.net.ssl.HostnameVerifier = HttpsURLConnection.getDefaultHostnameVerifier()
 
     override fun verify(hostname: String, session: SSLSession): Boolean {
         val port = session.peerPort.takeIf { it > 0 } ?: return delegate.verify(hostname, session)
-        val records = DaneTlsaSet.usable(store.records(hostname, port))
+        val records = DaneTlsaSet.usable(recordsFor(hostname, port))
             .filter { it.usage == DaneUsage.DANE_EE }
         if (records.isNotEmpty()) {
             val certificates = try {

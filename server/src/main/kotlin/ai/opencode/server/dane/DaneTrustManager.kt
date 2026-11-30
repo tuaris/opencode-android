@@ -1,5 +1,6 @@
 package ai.opencode.server.dane
 
+import ai.opencode.core.log.AppLog
 import java.net.Socket
 import java.security.cert.CertificateException
 import java.security.cert.X509Certificate
@@ -15,6 +16,8 @@ import javax.net.ssl.X509TrustManager
 class DaneTrustManager(
     private val delegate: X509TrustManager,
     private val store: DaneTlsaStore,
+    private val recordsFor: (host: String, port: Int) -> List<DaneTlsaRecord> =
+        { host, port -> store.records(host, port) },
 ) : X509ExtendedTrustManager() {
     override fun getAcceptedIssuers(): Array<X509Certificate> = delegate.acceptedIssuers
 
@@ -79,9 +82,16 @@ class DaneTrustManager(
     }
 
     internal fun daneDecision(chain: Array<X509Certificate>, host: String, port: Int): Boolean? {
-        val records = DaneTlsaSet.usable(store.records(host, port))
-        if (records.isEmpty()) return null
-        return DaneVerifier.verifies(chain, records)
+        val records = DaneTlsaSet.usable(recordsFor(host, port))
+        val decision = if (records.isEmpty()) {
+            null
+        } else {
+            DaneVerifier.verifies(chain, records)
+        }
+        AppLog.network.debug {
+            "DANE TLSA decision: records=${records.size}, certificates=${chain.size}, decision=${decision ?: "fallback"}"
+        }
+        return decision
     }
 
     private fun peerFor(socket: Socket): Pair<String, Int>? {

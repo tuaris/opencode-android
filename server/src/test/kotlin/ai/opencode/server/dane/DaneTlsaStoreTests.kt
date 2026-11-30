@@ -13,12 +13,7 @@ class DaneTlsaStoreTests {
     @Test
     fun cachesRecordsAndNegativeAnswers() = runBlocking {
         val store = InMemoryDaneTlsaStore()
-        val record = DaneTlsaRecord(
-            DaneUsage.DANE_EE,
-            DaneSelector.CERT,
-            DaneMatchingType.FULL,
-            byteArrayOf(1),
-        )
+        val record = record(1)
         var lookups = 0
         val first = store.recordsOrLookup("opencode.test", 443) {
             lookups += 1
@@ -46,16 +41,61 @@ class DaneTlsaStoreTests {
     }
 
     @Test
-    fun errorsDoNotReplaceGoodRecords() = runBlocking {
-        val store = InMemoryDaneTlsaStore()
-        val record = DaneTlsaRecord(
-            DaneUsage.DANE_TA,
-            DaneSelector.CERT,
-            DaneMatchingType.FULL,
-            byteArrayOf(2),
-        )
-        store.recordsOrLookup("opencode.test", 443) { DaneLookupResult.Records(listOf(record), 60) }
-        val afterError = store.recordsOrLookup("opencode.test", 443) { DaneLookupResult.Error }
-        assertEquals(1, afterError.size)
+    fun expiredLookupErrorsServeThePreviousRecords() = runBlocking {
+        var now = 0L
+        val store = InMemoryDaneTlsaStore { now }
+        val record = record(2)
+        var lookups = 0
+
+        store.recordsOrLookup("opencode.test", 443) {
+            lookups += 1
+            DaneLookupResult.Records(listOf(record), 1)
+        }
+        assertEquals(1, lookups)
+
+        now += 2_000L
+        val afterExpiry = store.recordsOrLookup("opencode.test", 443) {
+            lookups += 1
+            DaneLookupResult.Error
+        }
+        assertEquals(2, lookups)
+        assertEquals(1, afterExpiry.size)
+
+        now += 5_000L
+        val duringRetry = store.recordsOrLookup("opencode.test", 443) {
+            lookups += 1
+            DaneLookupResult.Error
+        }
+        assertEquals(2, lookups)
+        assertEquals(1, duringRetry.size)
     }
+
+    @Test
+    fun lookupFailuresHaveTheirOwnShortRetryWindow() = runBlocking {
+        var now = 0L
+        val store = InMemoryDaneTlsaStore { now }
+        var lookups = 0
+        val failing = suspend {
+            lookups += 1
+            DaneLookupResult.Error
+        }
+
+        assertTrue(store.recordsOrLookup("opencode.test", 443, failing).isEmpty())
+        assertEquals(1, lookups)
+
+        now += 5_000L
+        assertTrue(store.recordsOrLookup("opencode.test", 443, failing).isEmpty())
+        assertEquals(1, lookups)
+
+        now += 15_000L
+        assertTrue(store.recordsOrLookup("opencode.test", 443, failing).isEmpty())
+        assertEquals(2, lookups)
+    }
+
+    private fun record(value: Int) = DaneTlsaRecord(
+        DaneUsage.DANE_TA,
+        DaneSelector.CERT,
+        DaneMatchingType.FULL,
+        byteArrayOf(value.toByte()),
+    )
 }
