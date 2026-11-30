@@ -1,5 +1,6 @@
 package ai.opencode.server.dane
 
+import ai.opencode.core.dependencies.dependency
 import ai.opencode.core.log.AppLog
 import ai.opencode.server.OpenCodeServer
 import java.security.KeyStore
@@ -17,8 +18,6 @@ import okhttp3.OkHttpClient
 /** Installs DANE-first TLS validation into an OkHttp client. */
 object DaneTls {
     internal val store: InMemoryDaneTlsaStore = InMemoryDaneTlsaStore()
-
-    private val resolver: DaneTlsaResolver by lazy { DaneTlsaClient.liveValue }
 
     private val trustManager: X509TrustManager by lazy {
         DaneTrustManager(defaultTrustManager(), store)
@@ -54,10 +53,12 @@ object DaneTls {
 
     suspend fun prefetch(url: HttpUrl) {
         if (!isTLS(url)) return
+        val resolver = dependency(DaneTlsaClient)
         store.recordsOrLookup(url.host, url.port) { resolver.resolve(url.host, url.port) }
     }
 
     internal fun ensureBlocking(host: String, port: Int): List<DaneTlsaRecord> = runBlocking {
+        val resolver = dependency(DaneTlsaClient)
         withTimeoutOrNull(RESOLVE_TIMEOUT_MILLIS) {
             store.recordsOrLookup(host, port) { resolver.resolve(host, port) }
         } ?: emptyList()

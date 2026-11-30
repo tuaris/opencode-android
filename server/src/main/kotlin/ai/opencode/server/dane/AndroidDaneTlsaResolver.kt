@@ -13,7 +13,7 @@ import kotlinx.coroutines.Dispatchers
  * Live TLSA resolver through Android's system resolver. Android exposes raw DNS queries with
  * `DnsResolver.rawQuery`, so private DNS and the platform resolver cache are preserved.
  */
-internal class AndroidDaneTlsaResolver(private val context: Context) : DaneTlsaResolver {
+internal class AndroidDaneTlsaResolver(private val context: Context) : DaneTlsaClient {
     override suspend fun resolve(host: String, port: Int): DaneLookupResult = withContext(Dispatchers.IO) {
         if (isIPLiteral(host)) return@withContext DaneLookupResult.NoRecords(DaneLookupResult.DEFAULT_ABSENT_TTL_SECONDS)
         val network = connectivityManager().activeNetwork
@@ -21,7 +21,7 @@ internal class AndroidDaneTlsaResolver(private val context: Context) : DaneTlsaR
         val name = DaneDnsMessage.queryName(host, port)
         val id = (0..0xFFFF).random()
         val query = DaneDnsMessage.buildQuery(name, DaneDnsMessage.TYPE_TLSA, id)
-        suspendCancellableCoroutine { continuation ->
+        suspendCancellableCoroutine<DaneLookupResult> { continuation ->
             val cancellation = CancellationSignal()
             continuation.invokeOnCancellation { cancellation.cancel() }
             try {

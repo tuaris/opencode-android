@@ -28,11 +28,12 @@ class InMemoryDaneTlsaStore(
 
     override fun state(host: String, port: Int): DaneTlsaState {
         val key = key(host, port)
-        return when (val state = entries[key]) {
+        return when (val state: DaneTlsaState? = entries[key]) {
             is DaneTlsaState.Present ->
                 if (state.expiresAt > now()) state else DaneTlsaState.Missing.also { entries.remove(key) }
             is DaneTlsaState.Absent ->
                 if (state.expiresAt > now()) state else DaneTlsaState.Missing.also { entries.remove(key) }
+            DaneTlsaState.Missing -> DaneTlsaState.Missing
             null -> DaneTlsaState.Missing
         }
     }

@@ -4,7 +4,7 @@ import java.security.cert.X509Certificate
 import javax.net.ssl.HttpsURLConnection
 import javax.net.ssl.SSLException
 import javax.net.ssl.SSLSession
-import okhttp3.HostnameVerifier
+import javax.net.ssl.HostnameVerifier
 
 /**
  * Skips hostname verification only for a matched DANE-EE record. DANE-TA and PKIX fallback keep
