@@ -8,6 +8,7 @@ import ai.opencode.core.diagnostics.ProblemReportBundle
 import ai.opencode.core.diagnostics.ProblemReportDevice
 import ai.opencode.core.log.AppLog
 import ai.opencode.core.tuning.InternalBuild
+import ai.opencode.server.dane.DaneTls
 import android.content.Context
 import android.content.Intent
 import android.os.Build
@@ -66,7 +67,11 @@ class DevToolsClient(
         private val json = Json { ignoreUnknownKeys = true }
 
         private fun live(context: Context): DevToolsClient {
-            val http = OkHttpClient.Builder().connectTimeout(5, TimeUnit.SECONDS).readTimeout(5, TimeUnit.SECONDS).build()
+            val http = OkHttpClient.Builder()
+                .connectTimeout(5, TimeUnit.SECONDS)
+                .readTimeout(5, TimeUnit.SECONDS)
+                .let { DaneTls.install(it) }
+                .build()
             fun labURL(address: String, path: String): String {
                 val base = address.trim().trimEnd('/')
                 return (if (base.startsWith("http://") || base.startsWith("https://")) base else "http://$base") + path

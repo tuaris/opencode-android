@@ -87,6 +87,7 @@ import androidx.compose.foundation.layout.statusBarsIgnoringVisibility
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.wrapContentWidth
 import ai.opencode.core.ui.OpenCodeAlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -291,7 +292,7 @@ fun SessionView(
             onPresentedChange = { showsBackgroundWork = it },
             onOpenSubagent = { store.send(Action.SubagentTapped(it)) },
             onOpenShell = { store.send(Action.ShellOutputTapped(it)) },
-            isCovered = composerHost.composerPanelCovers,
+            isCovered = composerHost.composerPanelCovers || composerHost.pillsGiveWay,
             isPaused = isTranscriptCovered,
             inCall = work.inCall,
             transcript = scrollEdgeBridge.borrowedDrag,
@@ -386,7 +387,8 @@ fun SessionView(
                             val placeable = measurable.measure(constraints.copy(maxHeight = room))
                             layout(placeable.width, placeable.height) { placeable.place(0, 0) }
                         }
-                        // The readable column (iOS `readableColumn()`): 720 wide at most.
+                        // The readable column (iOS `readableColumn()`): 720 wide at most, centred.
+                        .wrapContentWidth()
                         .widthIn(max = TranscriptMetrics.readableColumnWidth)
                         // iOS `ComposerKeyboardStepHold`: the composer glides after a docked IME's unanimated step.
                         .composerKeyboardStepHold()
@@ -679,7 +681,7 @@ private fun SessionAttachmentMenu(
         host.closeAttachmentMenu = { menu.closeAttachmentMenu() }
     }
     // Not focusable, the menu gets neither Back nor a hardware Escape: both close it here.
-    BackHandler(enabled = isOpen) { menu.closeAttachmentMenu() }
+    if (isOpen) BackHandler { menu.closeAttachmentMenu() }
     EscapeHandler(enabled = isOpen) { menu.closeAttachmentMenu() }
     if (showsCamera) {
         SessionAttachmentCamera(importer, onDismiss = { showsCamera = false }, onAdded = host::focusComposer)

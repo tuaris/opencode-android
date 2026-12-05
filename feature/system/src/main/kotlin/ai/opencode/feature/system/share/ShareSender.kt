@@ -4,6 +4,7 @@ import ai.opencode.core.files.AttachmentFileType
 import ai.opencode.core.files.ComposerStagedFile
 import ai.opencode.server.OpenCodeServer
 import ai.opencode.server.ServerID
+import ai.opencode.server.dane.DaneTls
 import java.io.File
 import java.io.IOException
 import java.io.InterruptedIOException
@@ -385,6 +386,7 @@ class ShareSender(
                 .connectTimeout(0, TimeUnit.MILLISECONDS)
                 .readTimeout(0, TimeUnit.MILLISECONDS)
                 .writeTimeout(0, TimeUnit.MILLISECONDS)
+                .let { DaneTls.install(it) }
                 .build()
         }
 

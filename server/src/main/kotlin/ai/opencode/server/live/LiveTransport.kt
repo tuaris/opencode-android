@@ -9,6 +9,7 @@ import ai.opencode.server.ConnectionFailureDetail
 import ai.opencode.server.OpenCodeClientError
 import ai.opencode.server.OpenCodeServer
 import ai.opencode.server.OpenCodeTransport
+import ai.opencode.server.dane.DaneTls
 import ai.opencode.server.R
 import ai.opencode.server.ServerLinkClient
 import ai.opencode.server.ServerLinkEpoch
@@ -104,8 +105,11 @@ internal fun <T> decoded(data: ByteArray, serializer: KSerializer<T>, name: Stri
 internal inline fun <reified T> decodedAs(data: ByteArray, name: String = "server response"): T =
     decoded(data, serializer<T>(), name)
 
+/** A quarter of the heap: reading and decoding a body takes several times its size. */
+internal val MAX_RESPONSE_BYTES = Runtime.getRuntime().maxMemory() / 4
+
 /** Runs [call], reading the whole body on OkHttp's thread; cancelling the coroutine cancels the call. */
-internal suspend fun Call.awaitResponse(): RawResponse = suspendCancellableCoroutine { continuation ->
+internal suspend fun Call.awaitResponse(maxBytes: Long = MAX_RESPONSE_BYTES): RawResponse = suspendCancellableCoroutine { continuation ->
     continuation.invokeOnCancellation { cancel() }
     enqueue(object : Callback {
         override fun onFailure(call: Call, e: IOException) {
@@ -114,9 +118,22 @@ internal suspend fun Call.awaitResponse(): RawResponse = suspendCancellableCorou
 
         override fun onResponse(call: Call, response: Response) {
             val result = try {
-                response.use { RawResponse(it.code, it.headers, it.body.bytes(), it.request.url) }
+                response.use {
+                    val source = it.body.source()
+                    if (it.body.contentLength() > maxBytes || source.request(maxBytes + 1)) {
+                        null
+                    } else {
+                        RawResponse(it.code, it.headers, source.readByteArray(), it.request.url)
+                    }
+                }
             } catch (e: IOException) {
                 if (continuation.isActive) continuation.resumeWithException(e)
+                return
+            } catch (_: OutOfMemoryError) {
+                null
+            }
+            if (result == null) {
+                if (continuation.isActive) continuation.resumeWithException(OpenCodeClientError(localized(R.string.server_error_response_too_large)))
                 return
             }
             continuation.resume(result)
@@ -156,7 +173,7 @@ internal fun statusError(status: Int, retryAfterHeader: String?, locationMissing
 internal fun transportError(error: Throwable, transport: TransportFailure?): OpenCodeClientError {
     // Cancellation (and failures sending again can't fix) carry no transport, so no loop retries them.
     val failure = transport?.let(OpenCodeClientError::unreachable) ?: OpenCodeClientError(OpenCodeClientError.UNREACHABLE_MESSAGE)
-    return failure.copy(urlErrorCode = UrlErrorCode.fromThrowable(error))
+    return failure.copy(urlErrorCode = UrlErrorCode.fromThrowable(error), transportException = error::class.java.simpleName)
 }
 
 internal suspend inline fun <reified T> request(
@@ -278,6 +295,7 @@ private suspend fun performOnce(
     val started = clock.now()
     val transport = dependency(OpenCodeTransport)
     val link = dependency(ServerLinkClient)
+    if (url.isHttps) DaneTls.prefetch(url)
     val builder = Request.Builder().url(url)
         .method(method, requestBody(method, body))
         .header("Accept", "application/json")

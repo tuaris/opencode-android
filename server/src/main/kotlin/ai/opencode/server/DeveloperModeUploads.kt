@@ -6,6 +6,7 @@ import ai.opencode.core.diagnostics.ProblemReportContext
 import ai.opencode.core.diagnostics.ProblemReportDevice
 import ai.opencode.core.sharing.SharedKeys
 import ai.opencode.core.sharing.shared
+import ai.opencode.server.dane.DaneTls
 import ai.opencode.server.retry.NetworkRetry
 import ai.opencode.server.retry.RequestIdempotency
 import ai.opencode.server.retry.RetryPolicy
@@ -54,7 +55,12 @@ object DeveloperModeUploads {
     /** One trace's page. Carries the owner key: never log it. */
     fun traceURL(id: UUID): String = "${webURL()}/t/${id.toString().uppercase(Locale.ROOT)}"
 
-    private val client by lazy { OkHttpClient.Builder().callTimeout(30, TimeUnit.SECONDS).build() }
+    private val client by lazy {
+        OkHttpClient.Builder()
+            .callTimeout(30, TimeUnit.SECONDS)
+            .let { DaneTls.install(it) }
+            .build()
+    }
 
     /**
      * Uploads a problem report (`PUT v1/traces/<owner>/<id>`, 201 expected) under the send retry

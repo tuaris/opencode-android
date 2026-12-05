@@ -1,6 +1,7 @@
 package ai.opencode.feature.composer
 
 import ai.opencode.core.log.AppLog
+import ai.opencode.server.dane.DaneTls
 import android.content.Context
 import androidx.core.graphics.createBitmap
 import android.graphics.BitmapFactory
@@ -61,6 +62,7 @@ internal class SharedLocationSnapshots(private val context: Context) {
             .connectTimeout(10, TimeUnit.SECONDS)
             .readTimeout(10, TimeUnit.SECONDS)
             .addNetworkInterceptor { chain -> chain.proceed(chain.request().newBuilder().header("User-Agent", agent).build()) }
+            .let { DaneTls.install(it) }
             .build()
     }
 

@@ -8,8 +8,7 @@ into `dev`, the default branch.
 CI (`.github/workflows/ci.yml`) runs `scripts/check.sh` on every PR and push to `dev`; a push to
 `dev` also publishes the debug APK as the `dev-latest` pre-release.
 `.github/workflows/release.yml` releases `dev` to Google Play at noon and 6 p.m. Central; run it
-by hand to release sooner (`gh workflow run release.yml --ref dev -f bump=patch`). Changes under
-`.github/` need Dax's review ([docs/releasing.md](docs/releasing.md)).
+by hand to release sooner (`gh workflow run release.yml --ref dev -f bump=patch`).
 
 ## The iOS app is a reference
 
@@ -103,8 +102,9 @@ already wired by its parent; keep those names.
   (`.value`, `.flow`, `.set`, `.update`). Same names and defaults as iOS `SharedKeys.swift`.
   Mutate only from reducers, only when the value changes. Secrets use `SharedKey.keychain`.
 - **Server**: every request goes through `OpenCodeClient` + `NetworkRetry` (one retry layer).
-  REST snapshots are authoritative; SSE invalidates and projects. See `server/` KDoc and
-  `docs/parity/server.md`.
+  REST snapshots are authoritative; SSE invalidates and projects. HTTPS requests use DANE-first
+  TLSA validation (`ai.opencode.server.dane`, see `docs/dane.md`); plain HTTP stays limited to
+  private networks. See `server/` KDoc and `docs/parity/server.md`.
 - **No side effects in composables**: clipboard, URL opening, file I/O and network go through
   actions and dependencies. Composables get immutable values and an action lambda (or a scoped
   store); list rows never hold stores.
@@ -179,6 +179,24 @@ a one-frame change is not a bug by itself.
   entrance.
 
 A PR that adds motion says how often the moment happens.
+
+## Large screens
+
+Phones come first, but every screen also has to look right on a tablet in landscape.
+
+- **Keep content to a readable width.** On a wide pane, cap it at
+  `TranscriptMetrics.readableColumnWidth` (720 dp) and centre it, so it lines up with the
+  transcript and composer. Put `widthIn(max = …)` before `fillMaxWidth()`; after it the cap does
+  nothing. Rows, fields, buttons and images don't stretch from edge to edge.
+- **Lay out from the space you're given** (`BoxWithConstraints`, as `HomeView`'s `usesSidebar`
+  does), not from the device: a tablet in split screen has a phone-sized window.
+- **A sheet opened from the session uses `OpenCodeBottomSheet`**, which centres it on the session
+  pane at the composer's width. A raw `ModalBottomSheet` centres on the window, across the sidebar.
+- **Look at it once.** A PR that adds a screen, sheet or dialog, or changes one's layout, also
+  shows it on a tablet in landscape (1280 × 800 dp). That one size is the whole check; other
+  tablets, portrait and foldables aren't checked per PR. A phone emulator can do it:
+  `adb shell wm size 1600x2560`, `wm density 320` and `wm user-rotation lock 1`, then
+  `wm size reset`, `wm density reset` and `wm user-rotation lock 0`.
 
 ## Comments
 

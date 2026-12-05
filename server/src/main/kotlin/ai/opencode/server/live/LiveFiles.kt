@@ -10,6 +10,7 @@ import ai.opencode.server.OpenCodeServer
 import ai.opencode.server.R
 import ai.opencode.server.ServerLinkClient
 import ai.opencode.server.OpenCodeTransport
+import ai.opencode.server.dane.DaneTls
 import ai.opencode.core.files.AttachmentFileType
 import ai.opencode.server.model.FileReadTarget
 import ai.opencode.server.model.OpenCodeDirectoryListing
@@ -114,6 +115,7 @@ internal suspend fun requestMarkdownImage(
                 applyCapabilities(builder)
             }
             val response = try {
+                if (requestURL.isHttps) DaneTls.prefetch(requestURL)
                 transport.measuredRequest.withTimeout(60.seconds).newCall(builder.build()).awaitResponse()
             } catch (error: IOException) {
                 val failure = if (isServerRead) TransportFailure.of(error, requestURL, ServerContact.shared) else TransportFailure.of(error)
@@ -222,6 +224,7 @@ private suspend fun writeUpload(url: HttpUrl, file: File, server: OpenCodeServer
     // An idle interval: a stalled body trips it, a slow but moving one doesn't.
     val client = dependency(OpenCodeTransport).request.withTimeout(120.seconds)
     val response = try {
+        if (url.isHttps) DaneTls.prefetch(url)
         client.newCall(builder.build()).awaitResponse()
     } catch (error: IOException) {
         val transport = TransportFailure.of(error)
